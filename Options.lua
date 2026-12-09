@@ -41,13 +41,14 @@ local closed = {}             -- "page:section" -> folded, for this session
 local pools, used, customShown = {}, {}, {}
 local navButtons = {}
 local pv = {}                 -- the preview
+local sampleUpdate            -- redraws the Filters page's sample players, once that page is built
 local uid = 0
 
 -- Everything the "Reset" button puts back: how the icons look and where they sit. Deliberately
 -- not the tracked list or who is flagged -- those are what you chose to watch, not how it is drawn.
 local APPEARANCE_KEYS = {
     "anchor", "xOffset", "yOffset", "iconSize", "iconStyle", "iconZoom", "spacing", "alpha",
-    "hideSelf", "flagExpiring", "expiringMinutes", "expireStyle", "expireAlpha",
+    "flagExpiring", "expiringMinutes", "expireStyle", "expireAlpha",
     "ringColor", "layout", "maxIcons", "outline", "outlineSize",
 }
 
@@ -106,6 +107,7 @@ end
 local function Applied()
     ns.RefreshAll()
     if pv.update then pv.update() end
+    if sampleUpdate then sampleUpdate() end
 end
 
 -- ...and the window a frame later, since a menu's own click is still running.
@@ -881,6 +883,117 @@ local function BuildProfileRow(parent)
     return row, function() return 222 end
 end
 
+-- The Filters page's classes: one chip for each, in the class's own colour. A ticked chip is tinted
+-- red while the ticked classes are skipped, green while they are the only ones flagged.
+local CHIP_W, CHIP_H, CHIP_COLS = 138, 24, 3
+
+local function BuildClassChips(parent)
+    local row = CreateFrame("Frame", nil, parent)
+    local chips = {}
+    local function paint()
+        local only = ns.db.classMode == "ONLY"
+        local set = type(ns.db.classFilter) == "table" and ns.db.classFilter or {}
+        for _, chip in ipairs(chips) do
+            local on = set[chip.key] == true
+            chip.tint:SetShown(on)
+            if only then chip.tint:SetColorTexture(0.20, 0.65, 0.25, 0.40)
+            else chip.tint:SetColorTexture(0.75, 0.18, 0.18, 0.40) end
+            chip:SetAlpha(on and 1 or 0.6)
+        end
+    end
+    for i, cls in ipairs(ns.ClassList()) do
+        local b = CreateFrame("Button", nil, row)
+        b:SetSize(CHIP_W, CHIP_H)
+        b:SetPoint("TOPLEFT", 12 + ((i - 1) % CHIP_COLS) * (CHIP_W + 6), -6 - math.floor((i - 1) / CHIP_COLS) * (CHIP_H + 4))
+        local back = b:CreateTexture(nil, "BACKGROUND")
+        back:SetAllPoints()
+        back:SetColorTexture(0, 0, 0, 0.35)
+        b.tint = b:CreateTexture(nil, "ARTWORK")
+        b.tint:SetAllPoints()
+        local line = Line(b, "BORDER")
+        line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT")
+        local text = Text(b, "GameFontHighlight", "CENTER")
+        text:SetPoint("CENTER")
+        text:SetText(cls.label)
+        b.key = cls.key
+        b:SetScript("OnClick", function()
+            Sound("IG_MAINMENU_OPTION_CHECKBOX_ON")
+            if type(ns.db.classFilter) ~= "table" then ns.db.classFilter = {} end
+            ns.db.classFilter[cls.key] = (not ns.db.classFilter[cls.key]) or nil
+            paint()
+            Applied()
+        end)
+        b:SetScript("OnEnter", function()
+            ShowInfo(L["Classes"], L["Click a class to tick it. What a tick means is set just above: those classes are skipped, or they are the only ones flagged. With none ticked, no class is skipped."])
+        end)
+        b:SetScript("OnLeave", ShowPageInfo)
+        chips[#chips + 1] = b
+    end
+    return row, function()
+        paint()
+        return 12 + math.ceil(#chips / CHIP_COLS) * (CHIP_H + 4)
+    end
+end
+
+-- Sample players, run through the same ns.FilterReason the nameplates use, so a filter can be tried
+-- without finding the right player in the game. Their levels are set against yours, so the page reads
+-- the same at any level; the last one is a stranger the client tells nothing about, who is never filtered.
+local SAMPLE_H = 20
+local SAMPLES = {
+    { "Aldrin", "PALADIN", 0 }, { "Mira", "PRIEST", 3 }, { "Torv", "WARRIOR", -15 },
+    { "Sela", "MAGE", 1 }, { "Grix", "ROGUE", 8 }, { "Hale", "DRUID", -4 },
+    { "Nyx", "WARLOCK", 0, dead = true }, { "Stranger" },
+}
+
+local function BuildFilterSamples(parent, className)
+    local row = CreateFrame("Frame", nil, parent)
+    local note = Text(row, "GameFontDisableSmall")
+    note:SetPoint("TOPLEFT", 12, -6)
+    note:SetWidth(CONTENT_W - 24)
+    note:SetHeight(28)
+    note:SetJustifyV("TOP")
+    local lines = {}
+    for i = 1, #SAMPLES do
+        local y = -38 - (i - 1) * SAMPLE_H
+        local left = Text(row, "GameFontHighlightSmall")
+        left:SetPoint("TOPLEFT", 12, y)
+        left:SetWidth(CONTENT_W / 2 - 12)
+        local right = Text(row, "GameFontHighlightSmall", "RIGHT")
+        right:SetPoint("TOPRIGHT", -12, y)
+        right:SetWidth(CONTENT_W / 2 - 12)
+        lines[i] = { left = left, right = right }
+    end
+    local function update()
+        local REASONS = {
+            dead  = L["Hidden: dead or ghost"],
+            above = L["Hidden: level too high"],
+            below = L["Hidden: level too low"],
+            class = L["Hidden: class"],
+        }
+        local me = UnitLevel("player")
+        if type(me) ~= "number" or me < 1 then me = 1 end
+        note:SetText(L["Sample players, judged by the same rules as the nameplates. You are level %d here."]:format(me))
+        for i, s in ipairs(SAMPLES) do
+            local class, level = s[2], s[3] and math.max(1, me + s[3]) or nil
+            local r, g, b = ns.ClassColor(class)
+            local name = r and ("|cff%02x%02x%02x%s|r"):format(math.floor(r * 255 + 0.5), math.floor(g * 255 + 0.5), math.floor(b * 255 + 0.5), s[1]) or s[1]
+            local detail
+            if class then
+                detail = ("%s %d"):format(className(class), level)
+                if s.dead then detail = detail .. " (" .. L["ghost"] .. ")" end
+            else
+                name = L["Stranger"]
+                detail = L["level and class unknown"]
+            end
+            lines[i].left:SetText(name .. "  |cff9d9d9d" .. detail .. "|r")
+            local why = ns.FilterReason(ns.db, { dead = s.dead, level = level, class = class }, me)
+            lines[i].right:SetText(why and ("|cff9d9d9d" .. REASONS[why] .. "|r") or ("|cff40d060" .. L["Icon shown"] .. "|r"))
+        end
+    end
+    sampleUpdate = update
+    return row, function() update(); return 38 + #SAMPLES * SAMPLE_H + 8 end
+end
+
 --------------------------------------------------------------------------
 -- 7. PAGES
 --------------------------------------------------------------------------
@@ -928,6 +1041,9 @@ local function definePages()
     local addBox, renderAdd = BuildAddBox(page.content)
     local shareRow, renderShare = BuildShareRow(page.content)
     local profileRow, renderProfile = BuildProfileRow(page.content)
+    local chips, renderChips = BuildClassChips(page.content)
+    local samples, renderSamples = BuildFilterSamples(page.content, className)
+    local function levelGap(v) return v == 0 and L["Off"] or tostring(v) end
 
     -- Two clicks rather than a popup: a StaticPopup shown from addon code can hang the client
     -- in Gamepad mode, and this needs no dialog of its own. The first click arms the button
@@ -1032,6 +1148,36 @@ local function definePages()
             },
         },
         {
+            key = "filters", title = L["Filters"],
+            desc = L["Who gets an icon. A player who fails any of these is skipped, whatever buffs they are missing. Anything the client won't say about a player, such as their level, is never held against them."],
+            sections = {
+                { title = L["Who gets an icon"], key = "who", rows = {
+                    Toggle("hideSelf", L["Skip my own nameplate"], L["Leaves the personal resource display alone."]),
+                    Toggle("groupOnly", L["Only show for party and raid members"],
+                        L["Skips everyone who is not in your party or raid, so strangers' plates never get an icon. With this on and no group, nothing is shown. Your own plate is covered by the option above."]),
+                    Toggle("hideDead", L["Skip dead players and ghosts"],
+                        L["A corpse or a spirit can't be buffed, so it is not flagged."]),
+                } },
+                { title = L["Level"], key = "level", rows = {
+                    Slider("levelAbove", L["Skip players this many levels above me"],
+                        L["Skips anyone more than this many levels above you, such as a high-level player passing through a low-level zone. Off flags them whatever their level."],
+                        0, ns.MAX_LEVEL_GAP, 1, { fmt = levelGap }),
+                    Slider("levelBelow", L["Skip players this many levels below me"],
+                        L["Skips anyone more than this many levels below you, such as a low-level character you are escorting. Off flags them whatever their level."],
+                        0, ns.MAX_LEVEL_GAP, 1, { fmt = levelGap }),
+                } },
+                { title = L["Classes"], key = "classes", rows = {
+                    Choice("classMode", L["What a tick means"],
+                        L["Skip these classes: a ticked class never gets an icon. Only these classes: just the ticked classes do. With none ticked, no class is skipped."],
+                        Choices(ns.CLASS_MODES)),
+                    { kind = "custom", frame = chips, render = renderChips },
+                } },
+                { title = L["Who would be flagged"], key = "sample", rows = {
+                    { kind = "custom", frame = samples, render = renderSamples },
+                } },
+            },
+        },
+        {
             key = "share", title = L["Share"],
             desc = L["Send your list of tracked buffs to another player who has Unbuffed. They are asked first, and only buffs they don't already track are added."],
             sections = {
@@ -1055,12 +1201,9 @@ local function definePages()
         },
         {
             key = "general", title = L["General"],
-            desc = L["Who gets an icon, and putting the look back the way it was."],
+            desc = L["Putting the look back the way it was."],
             sections = {
                 { title = L["General"], key = "general", rows = {
-                    Toggle("hideSelf", L["Skip my own nameplate"], L["Leaves the personal resource display alone."]),
-                    Toggle("groupOnly", L["Only show for party and raid members"],
-                        L["Skips everyone who is not in your party or raid, so strangers' plates never get an icon. With this on and no group, nothing is shown. Your own plate is covered by the option above."]),
                     Button(L["Reset position and look"], L["Puts the position, size, opacity, style, layout and expiry settings back to their defaults. Which buffs you track and who is flagged are left alone."],
                         function() return confirming and ("|cffff5555" .. L["Click again to confirm"] .. "|r") or RESET_LABEL end, resetClick),
                 } },
@@ -1298,7 +1441,7 @@ local function BuildWindow()
     leftLine:SetPoint("TOPLEFT", left, "TOPRIGHT"); leftLine:SetPoint("BOTTOMLEFT", left, "BOTTOMRIGHT")
 
     local y = -PAD + 4
-    for _, key in ipairs({ "buffs", "look", "expiring", "share", "profile", "general" }) do
+    for _, key in ipairs({ "buffs", "look", "expiring", "filters", "share", "profile", "general" }) do
         local b = CreateFrame("Button", nil, left)
         b:SetSize(LEFT_W - 2 * PAD, 24)
         b:SetPoint("TOPLEFT", PAD, y)

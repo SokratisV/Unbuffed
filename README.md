@@ -17,7 +17,7 @@ buffed player shows nothing at all, so every icon you can see is something to ca
 ## Using it
 
 - `/unbuffed` (or `/ub`) opens the settings window. Pick a class and tick the buffs to flag. It has
-  five pages -- **Buffs**, **Look**, **Expiring**, **Share** and **General** -- in the style of FlareUI: the
+  seven pages -- **Buffs**, **Look**, **Expiring**, **Filters**, **Share**, **Profile** and **General** -- in the style of FlareUI: the
   pages on the left, the settings in the middle, and on the right what the setting you are pointing
   at does. Settings that don't apply to your choices (the ring color, once the style has no ring)
   are not shown. The entry under AddOns in the game's own settings just opens this window.
@@ -111,12 +111,28 @@ different version, is refused with a plain message rather than an error.
 
 ## Who gets an icon
 
-Any friendly player whose nameplate is on screen. Two options in **General** narrow that:
-**Skip my own nameplate**, and **Only show for party and raid members**, which limits the
-icons to people in your group, so strangers in a city or a dungeon never get one. With the
-second on and no group, nothing is shown. If the client won't say whether someone is in your
-group, they are treated as not being in it, the same way an unreadable buff is never drawn
-as missing.
+Any friendly player whose nameplate is on screen, narrowed by the **Filters** page. A player who
+fails any filter is skipped, whatever buffs they are missing.
+
+- **Skip my own nameplate** leaves the personal resource display alone.
+- **Only show for party and raid members** limits the icons to people in your group, so strangers in
+  a city or a dungeon never get one. With it on and no group, nothing is shown. If the client won't say
+  whether someone is in your group, they are treated as not being in it, the same way an unreadable
+  buff is never drawn as missing.
+- **Skip dead players and ghosts** (on by default): a corpse can't be buffed.
+- **Level**: skip players more than N levels above you, and, separately, more than N below you (a
+  high-level player passing through, a low-level character you are escorting). Off at 0.
+- **Classes**: click classes to tick them, then choose what a tick means -- **Skip these classes**, or
+  **Only these classes**. With none ticked, no class is skipped.
+
+Under the filters, a list of sample players shows who would be flagged with your current choices, judged by
+the very same rule the nameplates use, so a filter can be tried without finding the right player in the
+game. Their levels are set against yours.
+
+The level and class filters only ever skip someone on a definite answer. If the client won't say a
+player's level or class (as can happen on the newest clients), the filter does not apply to them and
+they keep their icon, rather than risking an unflagged gap in a real player's buffs. The filters are part
+of a [profile](#profiles-copy-your-setup) but not of buff sharing.
 
 ## Where the icons go
 

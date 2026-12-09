@@ -41,6 +41,11 @@ local SPECS = {
     { key = "outlineSize",     min = 1,    max = 4 },
     { key = "hideSelf",        bool = true },
     { key = "groupOnly",       bool = true },
+    { key = "hideDead",        bool = true },
+    { key = "levelAbove",      min = 0,    max = ns.MAX_LEVEL_GAP },
+    { key = "levelBelow",      min = 0,    max = ns.MAX_LEVEL_GAP },
+    { key = "classMode",       enum = ns.CLASS_MODES },
+    { key = "classFilter",     classes = true },
     { key = "flagExpiring",    bool = true },
     { key = "expiringMinutes", min = 1,    max = 30 },
     { key = "expireStyle",     enum = ns.EXPIRE_STYLES },
@@ -60,9 +65,35 @@ ns.PROFILE_SKIPPED = {
     greeted = "a flag that has not been used since lists became per-character",
 }
 
+-- A set of classes is written as their tokens, sorted and comma-separated ("MAGE,ROGUE"; nothing at all
+-- for an empty set), and read back as a fresh { TOKEN = true } table holding only the classes this
+-- client has. A class set is the one value that is a table, so it is copied rather than shared.
+local function classTokens(set)
+    local out = {}
+    for token, on in pairs(type(set) == "table" and set or {}) do
+        if on == true then out[#out + 1] = token end
+    end
+    table.sort(out)
+    return out
+end
+
+local function copyValue(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, on in pairs(v) do out[k] = on end
+    return out
+end
+
 local function encode(spec, v)
     if spec.bool then return v and "1" or "0" end
+    if spec.classes then return table.concat(classTokens(v), ",") end
     return tostring(v)
+end
+
+-- Whether two values of a setting are the same, which a plain == cannot say for a class set.
+local function same(spec, a, b)
+    if spec.classes then return encode(spec, a) == encode(spec, b) end
+    return a == b
 end
 
 -- The value a profile's text means for a setting, or nil if it is not one the setting allows.
@@ -74,6 +105,14 @@ local function decode(spec, text)
     if spec.enum then
         for _, o in ipairs(spec.enum) do if o.key == text then return text end end
         return nil
+    end
+    if spec.classes then
+        local known, out = {}, {}
+        for _, c in ipairs(ns.ClassList()) do known[c.key] = true end
+        for token in text:gmatch("[^,]+") do
+            if known[token] then out[token] = true end
+        end
+        return out
     end
     local n = tonumber(text)
     if not n or n ~= n or n == math.huge or n == -math.huge then return nil end
@@ -165,7 +204,7 @@ function ns.CompareProfile(profile)
         if v == nil then v = ns.defaults[spec.key] end
         local cur = ns.db[spec.key]
         if cur == nil then cur = ns.defaults[spec.key] end
-        if cur ~= v then differ = differ + 1 end
+        if not same(spec, cur, v) then differ = differ + 1 end
     end
     local buffs, on = 0, 0
     for _, e in ipairs(profile.buffs or {}) do
@@ -185,8 +224,8 @@ function ns.ApplyProfile(profile, withBuffs)
     for _, spec in ipairs(SPECS) do
         local v = profile.settings[spec.key]
         if v == nil then v = ns.defaults[spec.key] end
-        if ns.db[spec.key] ~= v then changed = changed + 1 end
-        ns.db[spec.key] = v
+        if not same(spec, ns.db[spec.key], v) then changed = changed + 1 end
+        ns.db[spec.key] = copyValue(v)
     end
     local set, skipped = 0, 0
     if withBuffs and profile.buffs then

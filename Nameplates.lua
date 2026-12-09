@@ -521,6 +521,39 @@ local function inYourGroup(unit)
     return (party and true or false) or raid ~= nil
 end
 
+-- Why the Filters page leaves a player without an icon, or nil when it does not: "dead", "above" or
+-- "below" (a level gap past the limit), or "class". `info` says what is known of them -- dead (a
+-- boolean), level, class (a token) -- and anything the client would not tell is nil. Only a definite
+-- answer ever hides someone: a nil never does, because guessing would leave a gap in a real
+-- player's buffs unflagged. The page's preview asks this same function, so it cannot disagree.
+function ns.FilterReason(db, info, myLevel)
+    if db.hideDead and info.dead == true then return "dead" end
+    local level = info.level
+    if type(level) == "number" and type(myLevel) == "number" then
+        local above, below = tonumber(db.levelAbove) or 0, tonumber(db.levelBelow) or 0
+        if above > 0 and level - myLevel > above then return "above" end
+        if below > 0 and myLevel - level > below then return "below" end
+    end
+    local class, set = info.class, db.classFilter
+    if class and type(set) == "table" and next(set) ~= nil then
+        local ticked = set[class] == true
+        if (db.classMode == "ONLY") ~= ticked then return "class" end
+    end
+    return nil
+end
+
+local info = {}   -- scratch table for unitInfo, reused every pass
+
+-- What is known of a unit for ns.FilterReason. A secret answer, or none, is left nil.
+local function unitInfo(unit)
+    info.dead = UnitIsDeadOrGhost and ns.Truth(UnitIsDeadOrGhost(unit)) or nil
+    local level = UnitLevel(unit)     -- -1 is a level the client hides (a skull)
+    info.level = (not ns.IsSecret(level) and type(level) == "number" and level > 0) and level or nil
+    local _, class = UnitClass(unit)
+    info.class = (not ns.IsSecret(class) and type(class) == "string") and class or nil
+    return info
+end
+
 local items = {}   -- scratch list handed to RenderRow, reused so a sweep makes no garbage
 
 local function updatePlate(unit, plate)
@@ -535,6 +568,7 @@ local function updatePlate(unit, plate)
     if db.hideSelf and ns.Truth(UnitIsUnit(unit, "player")) == true then hideRow(plate); return end
     -- Only a definite yes counts: a client that will not say is not "in your group".
     if db.groupOnly and inYourGroup(unit) ~= true then hideRow(plate); return end
+    if ns.FilterReason(db, unitInfo(unit), UnitLevel("player")) then hideRow(plate); return end
 
     local row = getRow(plate)
 

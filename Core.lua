@@ -88,7 +88,12 @@ ns.defaults = {
     alpha     = 1,
     hideSelf  = true,   -- your own nameplate (the personal resource display)
     groupOnly = false,  -- only flag players who are in your party or raid
-    flagExpiring    = true,  -- also flag buffs that are about to run out
+    hideDead  = true,   -- skip dead players and ghosts
+    levelAbove = 0,     -- skip players more than this many levels above you; 0 is off
+    levelBelow = 0,     -- ...or more than this many below you; 0 is off
+    classMode = "HIDE", -- a key in ns.CLASS_MODES: skip the classes in classFilter, or flag only them
+    classFilter = {},   -- class token -> true; none ticked means no class is skipped
+    flagExpiring   = true,  -- also flag buffs that are about to run out
     expiringMinutes = 5,     -- ...with this much left or less
     expireStyle = "TINT",    -- how such an icon differs: a key in ns.EXPIRE_STYLES
     expireAlpha = 50,        -- FADE only: percent opacity (of the icon opacity setting)
@@ -138,6 +143,15 @@ ns.LAYOUTS = {
     { key = "ROW",     label = L["Row"] },
     { key = "OVERLAP", label = L["Overlapped"] },
 }
+
+-- What the ticked classes on the Filters page mean.
+ns.CLASS_MODES = {
+    { key = "HIDE", label = L["Skip these classes"] },
+    { key = "ONLY", label = L["Only these classes"] },
+}
+
+-- The most levels either level filter can be set to; 0 switches it off.
+ns.MAX_LEVEL_GAP = 20
 
 -- What colour the ring of the RING style is.
 ns.RING_COLORS = {
